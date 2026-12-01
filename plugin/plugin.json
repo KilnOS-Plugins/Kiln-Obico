@@ -1,0 +1,10 @@
+{
+  "name": "obico",
+  "description": "Obico (The Spaghetti Detective) remote monitoring and failure detection",
+  "version": "@VERSION@",
+  "author": "Hunter Laux (Kiln OS plugin); The Obico team (moonraker-obico)",
+  "url": "https://github.com/KilnOS-Plugins/obico",
+  "requires_os": "1.3",
+  "requires": [],
+  "conflicts": []
+}

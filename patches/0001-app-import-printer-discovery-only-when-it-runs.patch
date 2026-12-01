@@ -1,0 +1,43 @@
+From c3165c43a00e4af78333616ee7bd5275b7717a33 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Tue, 1 Dec 2026 14:31:06 -0700
+Subject: [PATCH] app: import printer discovery only when it runs
+
+Discovery needs Flask and netaddr. A printer that is already linked never runs it, so importing it at startup costs memory for nothing: import it where it is used.
+---
+ moonraker_obico/app.py | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/moonraker_obico/app.py b/moonraker_obico/app.py
+index 21a38db..aba5d10 100644
+--- a/moonraker_obico/app.py
++++ b/moonraker_obico/app.py
+@@ -27,7 +27,6 @@ from .config import MoonrakerConfig, ServerConfig, Config
+ from .moonraker_conn import MoonrakerConn, Event
+ from .server_conn import ServerConn
+ from .tunnel import LocalTunnel
+-from .printer_discovery import PrinterDiscovery, StubMoonrakerConn
+ from .client_conn import ClientConn
+ from .passthru_targets import PassthruExecutor, FileDownloader, Printer, MoonrakerApi, FileOperations
+ from .redaction import redact_sensitive_data, redact_text
+@@ -98,6 +97,7 @@ class App(object):
+         _logger.info('moonraker-obico config:\n{}'.format(redact_sensitive_data(config_dict)))
+ 
+         if args.dev_mode:
++            from .printer_discovery import StubMoonrakerConn
+             self.moonrakerconn = StubMoonrakerConn()
+         else:
+             self.moonrakerconn = MoonrakerConn(config, self.sentry, self.push_event,)
+@@ -106,6 +106,9 @@ class App(object):
+             self.moonrakerconn.add_remote_event_handler('relink_obico', self.relink_obico)
+ 
+         if not config.server.auth_token:
++            # Imported here: discovery needs Flask and netaddr, which a
++            # linked printer never loads
++            from .printer_discovery import PrinterDiscovery
+             discovery = PrinterDiscovery(config, self.sentry, moonrakerconn=self.moonrakerconn)
+             discovery.start_and_block()
+             config.load_from_config_file() # PrinterDiscovery may or may not have succeeded. Reload from the file to make sure auth_token is loaded
+-- 
+2.43.0
+
