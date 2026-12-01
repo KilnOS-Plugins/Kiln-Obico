@@ -1,0 +1,30 @@
+From 2ce2553c68d6d9c9403baf0ad1beed90551a3b7a Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Tue, 1 Dec 2026 16:31:21 -0700
+Subject: [PATCH 2/2] moonraker_conn: leave printer.cfg alone when
+ ensure_include_cfgs.sh isn't installed
+
+An install that brings the macros in its own config (a packaged install, such as a Kiln OS plugin) has no scripts/ folder; running the missing script failed with a traceback in a thread. Skip it instead.
+---
+ moonraker_obico/moonraker_conn.py | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/moonraker_obico/moonraker_conn.py b/moonraker_obico/moonraker_conn.py
+index cc6468f..46521ad 100644
+--- a/moonraker_obico/moonraker_conn.py
++++ b/moonraker_obico/moonraker_conn.py
+@@ -431,6 +431,11 @@ class MoonrakerConn:
+             return
+ 
+         ensure_include_cfgs_sh = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts', 'ensure_include_cfgs.sh')
++        if not os.path.exists(ensure_include_cfgs_sh):
++            # Installed without the scripts (a packaged install that brings
++            # the macros itself): nothing to add to printer.cfg
++            _logger.info('No {}: printer.cfg left as it is'.format(ensure_include_cfgs_sh))
++            return
+         FNULL = open(os.devnull, 'w')
+         cmd = f'{ensure_include_cfgs_sh} {printer_cfg}'
+         _logger.debug('Popen: {}'.format(cmd))
+-- 
+2.43.0
+
