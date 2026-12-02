@@ -1,0 +1,66 @@
+# A tag (v1.0.0, ...) on main: build and check as ci.yml does, then commit the
+# built plugin to the release branch (what Kiln OS's INSTALL_PLUGIN clones and
+# Moonraker's update manager pulls) and attach a zip of it to a GitHub
+# release, for installing by hand.
+name: release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build
+        run: VERSION="$GITHUB_REF_NAME" tools/build.sh out/obico
+      - name: Kiln OS plugin check
+        run: |
+          git clone -q --depth 1 --filter=blob:none --sparse https://github.com/djvalic/kiln-os.git kiln
+          git -C kiln sparse-checkout set tools klipper/extras
+          python3 kiln/tools/check_plugin.py out/obico
+      - name: Commit to the release branch
+        # Not for a release candidate (v...-rc...): Kiln OS installs and
+        # updates the plugin from this branch
+        if: ${{ !contains(github.ref_name, '-rc') }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin release >/dev/null; then
+            git fetch -q origin release
+            git worktree add -q rel origin/release
+          else
+            git worktree add -q --detach rel
+            git -C rel checkout -q --orphan release
+          fi
+          git -C rel rm -rfq --ignore-unmatch .
+          cp -a out/obico/. rel/
+          git -C rel add -A
+          git -C rel commit -q -m "obico $GITHUB_REF_NAME" -m "$(cat out/obico/BUILD)"
+          git -C rel push -q origin HEAD:refs/heads/release
+          # The version tag moves onto the built commit, so it is reachable
+          # from the release branch (Moonraker reads its version there). A
+          # push with the workflow's token starts no workflow.
+          git -C rel tag -f "$GITHUB_REF_NAME"
+          git -C rel push -q -f origin "refs/tags/$GITHUB_REF_NAME"
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd out/obico && zip -qr "../../obico-$GITHUB_REF_NAME.zip" .)
+          base="${GITHUB_REF_NAME%%-rc*}"
+          awk -v tag="$GITHUB_REF_NAME" -v base="$base" '
+            /^## / { on = ($2 == tag || $2 == base) ; next }
+            on' CHANGELOG.md > notes.md
+          if [ -s notes.md ]; then printf '\n---\n' >> notes.md; fi
+          cat out/obico/BUILD >> notes.md
+          prerelease=""
+          case "$GITHUB_REF_NAME" in *-rc*) prerelease="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" $prerelease --verify-tag "obico-$GITHUB_REF_NAME.zip" \
+            --title "obico $GITHUB_REF_NAME" --notes-file notes.md

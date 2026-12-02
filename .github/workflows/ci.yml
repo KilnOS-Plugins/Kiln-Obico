@@ -1,0 +1,30 @@
+# Every push and pull request: build the plugin and check it with Kiln OS's
+# own plugin checker. Nothing is published (release.yml does that for a tag).
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build
+        run: tools/build.sh out/obico
+      - name: Kiln OS plugin check
+        run: |
+          git clone -q --depth 1 --filter=blob:none --sparse https://github.com/djvalic/kiln-os.git kiln
+          git -C kiln sparse-checkout set tools klipper/extras
+          python3 kiln/tools/check_plugin.py out/obico
+      - name: Compiles
+        run: python3 -m compileall -q out/obico
+      - uses: actions/upload-artifact@v4
+        with:
+          name: obico-plugin
+          path: out/obico

@@ -17,6 +17,7 @@ AGENT_TAG=v2.2.8
 
 top=$(cd "$(dirname "$0")/.." && pwd)
 out=${1:-$top/out/obico}
+VERSION=${VERSION:-$(git -C "$top" describe --tags --always 2>/dev/null || echo dev)}
 work=$top/out/work
 
 # Pinned as moonraker-obico 2.2.8's requirements.txt, plus what those need
@@ -84,5 +85,8 @@ fi
 find "$out" -name __pycache__ -type d -prune -exec rm -rf {} +
 
 printf '%s\n' "moonraker-obico $AGENT_TAG" $LIBS | grep . > "$out/agent/VERSIONS"
+sed -i "s/@VERSION@/$VERSION/" "$out/plugin.json"
+printf 'plugin %s (%s), moonraker-obico %s\n' "$VERSION" \
+	"$(git -C "$top" rev-parse --short HEAD 2>/dev/null || echo none)" "$AGENT_TAG" > "$out/BUILD"
 rm -rf "$work"
 echo "built $out ($(du -sh "$out" | cut -f1))"
