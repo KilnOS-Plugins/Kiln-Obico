@@ -13,6 +13,14 @@
 # The agent is the first thing the kernel's out-of-memory killer takes
 # (oom_score_adj 1000), so on a 256 MiB printer it goes before Klipper.
 #
+# Only one agent may run: the Obico server closes every connection of a
+# token it sees twice ("Shared auth_token detected"). Moonraker doesn't
+# always stop cleanly (S62moonraker kills it after 10 s), and then close()
+# never runs. So the agent gets SIGTERM from the kernel when Moonraker
+# exits however it exits (PR_SET_PDEATHSIG), and before starting one the
+# component stops any agent of this config still running (one left by an
+# older version of the plugin).
+#
 # Copyright (C) 2026 Hunter Laux <hunterlaux@gmail.com>
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
@@ -21,10 +29,12 @@ from __future__ import annotations
 
 import asyncio
 import configparser
+import ctypes
 import logging
 import os
 import pathlib
 import re
+import signal
 import sys
 import time
 import urllib.parse
@@ -43,6 +53,41 @@ CODE_RE = re.compile(r"^\s*\d{6}\s*$")
 # failing, back to 5 s once it ran for 10 minutes
 RESTART_DELAYS = (5, 15, 60, 300)
 RAN_LONG = 600.
+# How long a stopping agent gets before SIGKILL: well inside the 10 s
+# S62moonraker gives Moonraker itself
+STOP_WAIT = 5.
+PR_SET_PDEATHSIG = 1
+
+
+def _die_with_parent() -> None:
+    """In the agent, before exec: SIGTERM when Moonraker exits."""
+    try:
+        libc = ctypes.CDLL(None, use_errno=True)
+        libc.prctl(PR_SET_PDEATHSIG, signal.SIGTERM, 0, 0, 0)
+    except Exception:
+        pass
+    # Moonraker may already be gone (between fork and prctl)
+    if os.getppid() == 1:
+        os._exit(1)
+
+
+def agent_pids(cfg_path: str, skip: int = -1) -> list:
+    """This user's moonraker-obico processes for this config."""
+    uid = os.getuid()
+    pids = []
+    for name in os.listdir("/proc"):
+        if not name.isdigit() or int(name) in (skip, os.getpid()):
+            continue
+        try:
+            if os.stat(f"/proc/{name}").st_uid != uid:
+                continue
+            with open(f"/proc/{name}/cmdline", "rb") as f:
+                argv = f.read().split(b"\0")
+        except OSError:
+            continue
+        if b"moonraker_obico.app" in argv and cfg_path.encode() in argv:
+            pids.append(int(name))
+    return pids
 
 
 class ObicoAgent:
@@ -125,10 +170,30 @@ class ObicoAgent:
             return
         proc.terminate()
         try:
-            await asyncio.wait_for(proc.wait(), 10.)
+            await asyncio.wait_for(proc.wait(), STOP_WAIT)
         except asyncio.TimeoutError:
             proc.kill()
             await proc.wait()
+
+    async def _stop_strays(self) -> None:
+        """Stop agents of this config that aren't ours (left running by a
+        Moonraker that was killed before it could stop them)."""
+        own = self.proc.pid if self.proc is not None else -1
+        pids = agent_pids(str(self.cfg_path), own)
+        if not pids:
+            return
+        logging.info(f"obico: stopping agents left running: {pids}")
+        for sig in (signal.SIGTERM, signal.SIGKILL):
+            for pid in pids:
+                try:
+                    os.kill(pid, sig)
+                except OSError:
+                    pass
+            for _ in range(int(STOP_WAIT * 10)):
+                pids = [p for p in pids if os.path.exists(f"/proc/{p}")]
+                if not pids:
+                    return
+                await asyncio.sleep(.1)
 
     async def _supervise(self) -> None:
         while self.wanted:
@@ -141,6 +206,7 @@ class ObicoAgent:
             env = dict(os.environ)
             env["PYTHONPATH"] = str(AGENT_LIB)
             env.pop("PYTHONHOME", None)
+            await self._stop_strays()
             log = open(self.log_path, "ab")
             try:
                 self.proc = await asyncio.create_subprocess_exec(
@@ -150,7 +216,8 @@ class ObicoAgent:
                     # has what comes before its logging (an import error)
                     stdin=asyncio.subprocess.DEVNULL,
                     stdout=asyncio.subprocess.DEVNULL, stderr=log,
-                    env=env, cwd=str(PLUGIN_DIR), start_new_session=True)
+                    env=env, cwd=str(PLUGIN_DIR), start_new_session=True,
+                    preexec_fn=_die_with_parent)
             finally:
                 log.close()
             self.started_at = time.monotonic()
