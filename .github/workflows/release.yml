@@ -25,6 +25,8 @@ jobs:
           git clone -q --depth 1 --filter=blob:none --sparse https://github.com/djvalic/kiln-os.git kiln
           git -C kiln sparse-checkout set tools klipper/extras
           python3 kiln/tools/check_plugin.py out/obico
+      - name: Tests
+        run: python3 tests/test_agent_stray.py -v
       - name: Commit to the release branch
         # Not for a release candidate (v...-rc...): Kiln OS installs and
         # updates the plugin from this branch

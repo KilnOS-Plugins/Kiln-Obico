@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.0.1
+
+- **One agent at a time.** When Moonraker didn't stop cleanly (Kiln OS
+  restarts it at every plugin switch, and stops it hard after 10 s), its
+  agent kept running, and the next Moonraker started another one. The
+  Obico server then saw the printer's token twice and closed every
+  connection ("Shared auth_token detected"), so the printer kept dropping
+  off Obico. Now the agent stops when Moonraker exits, however it exits,
+  and Moonraker stops any agent still running before it starts its own:
+  updating to this version also cleans up agents left by v1.0.0.
+
 ## v1.0.0
 
 First release: Obico for Kiln OS.

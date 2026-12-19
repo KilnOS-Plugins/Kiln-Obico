@@ -24,6 +24,8 @@ jobs:
           python3 kiln/tools/check_plugin.py out/obico
       - name: Compiles
         run: python3 -m compileall -q out/obico
+      - name: Tests
+        run: python3 tests/test_agent_stray.py -v
       - uses: actions/upload-artifact@v4
         with:
           name: obico-plugin
