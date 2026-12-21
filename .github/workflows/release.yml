@@ -23,7 +23,7 @@ jobs:
       - name: Kiln OS plugin check
         run: |
           git clone -q --depth 1 --filter=blob:none --sparse https://github.com/djvalic/kiln-os.git kiln
-          git -C kiln sparse-checkout set tools klipper/extras
+          git -C kiln sparse-checkout set tools klipper/common/extras
           python3 kiln/tools/check_plugin.py out/obico
       - name: Tests
         run: python3 tests/test_agent_stray.py -v
