@@ -1,1 +1,1 @@
-plugin v1.0.1 (25bbb9d), moonraker-obico v2.2.8
+plugin v1.0.2 (61eb924), moonraker-obico v2.2.8
